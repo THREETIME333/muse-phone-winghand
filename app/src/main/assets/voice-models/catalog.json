@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "release": "https://github.com/wangzan101/Winghand/releases/download/voice-models-v1/",
+  "release": "https://github.com/THREETIME333/muse-phone-winghand/releases/download/voice-models-v1/",
   "packs": [
     {
       "id": "sensevoice-small-int8",
