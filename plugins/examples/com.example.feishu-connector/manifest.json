@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "com.example.feishu-connector",
+  "name": "飞书连接器",
+  "version": "0.1.0",
+  "kind": "connector",
+  "minApp": "0.1.33",
+  "author": "Winghand 插件示例",
+  "description": "在电脑上运行 winghand-feishu，把飞书私聊交给 Winghand；App 里只展示安装指引和状态。",
+  "connector": {
+    "installDocs": "https://github.dev/winghand/app/blob/main/docs/feishu.md",
+    "command": "pipx install winghand-feishu && winghand-feishu setup",
+    "statusApi": "/api/v1",
+    "pairing": "code"
+  }
+}

@@ -1,0 +1,9 @@
+Winghand
+Copyright 2026 The Winghand contributors
+
+This product includes software developed from the open-source project
+Mika (https://github.com/wangzan101/Mika), Copyright 2026 wangzan101,
+licensed under the Apache License, Version 2.0.
+
+Modifications: raw MCP tool layer (screen_*), background virtual-display
+session, relay heartbeat/reconnect, OCR fallback, rebranding to Winghand.

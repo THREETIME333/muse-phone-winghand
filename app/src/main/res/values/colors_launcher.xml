@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Winghand 桌面图标底色:白底蓝线 -->
+<resources>
+    <color name="winghand_launcher_background">#FFFFFF</color>
+</resources>

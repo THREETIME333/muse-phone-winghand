@@ -1,0 +1,5 @@
+{
+  "rawControl": true,
+  "gatewayOrigin": "https://your-gateway.example.com",
+  "accessToken": "REPLACE_WITH_YOUR_OWN_TOKEN"
+}
