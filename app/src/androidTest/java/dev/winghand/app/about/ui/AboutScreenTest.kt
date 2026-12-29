@@ -44,7 +44,7 @@ class AboutScreenTest {
 
     private val r020 = ReleaseInfo(
         "0.2.0", "Winghand 0.2.0", "### 新增\n- 附件面板", "2026-11-05",
-        "https://github.com/wangzan101/Winghand/releases/tag/v0.2.0", "https://github.com/x/winghand-0.2.0.apk",
+        "https://github.com/THREETIME333/muse-phone-winghand/releases/tag/v0.2.0", "https://github.com/x/winghand-0.2.0.apk",
     )
 
     private class Calls {

@@ -7,11 +7,11 @@ For AI agents on a computer: follow these fixed steps to install Winghand and co
 ## 1. Resolve the latest release tag
 
 ```sh
-curl -s https://api.github.com/repos/wangzan101/Winghand/releases/latest   # read tag_name
+curl -s https://api.github.com/repos/THREETIME333/muse-phone-winghand/releases/latest   # read tag_name
 ```
 
 ```powershell
-(Invoke-RestMethod https://api.github.com/repos/wangzan101/Winghand/releases/latest).tag_name
+(Invoke-RestMethod https://api.github.com/repos/THREETIME333/muse-phone-winghand/releases/latest).tag_name
 ```
 
 Below, `<tag>` is that value (e.g. `v0.1.31`) and `<ver>` is the version without the `v` (e.g. `0.1.31`).
@@ -20,7 +20,7 @@ Below, `<tag>` is that value (e.g. `v0.1.31`) and `<ver>` is the version without
 
 - You are an MCP client (you can add MCP servers): **use MCP by default**; skip steps 1, 3 and 4 and follow "5. Connect over MCP" below. Over MCP you talk to Winghand the way the user does: the same conversations and the same abilities as the user has with Winghand on the phone.
 - No MCP, but you support skills: install the Skill; it bundles the CLI script.
-- Neither, but you can run commands: install the CLI: `pipx install 'git+https://github.com/wangzan101/Winghand.git@<tag>#subdirectory=companions/winghand'`.
+- Neither, but you can run commands: install the CLI: `pipx install 'git+https://github.com/THREETIME333/muse-phone-winghand.git@<tag>#subdirectory=companions/winghand'`.
 
 ## 3. Install the Skill
 
@@ -29,7 +29,7 @@ Below, `<tag>` is that value (e.g. `v0.1.31`) and `<ver>` is the version without
 POSIX:
 
 ```sh
-curl -L -o winghand.zip https://github.com/wangzan101/Winghand/archive/refs/tags/<tag>.zip
+curl -L -o winghand.zip https://github.com/THREETIME333/muse-phone-winghand/archive/refs/tags/<tag>.zip
 unzip -q winghand.zip -d winghand-src
 mkdir -p <skills-directory> && cp -R winghand-src/Winghand-<ver>/companions/winghand <skills-directory>/winghand
 python3 <skills-directory>/winghand/scripts/winghand_cli.py --version
@@ -38,7 +38,7 @@ python3 <skills-directory>/winghand/scripts/winghand_cli.py --version
 Windows PowerShell:
 
 ```powershell
-Invoke-WebRequest https://github.com/wangzan101/Winghand/archive/refs/tags/<tag>.zip -OutFile winghand.zip
+Invoke-WebRequest https://github.com/THREETIME333/muse-phone-winghand/archive/refs/tags/<tag>.zip -OutFile winghand.zip
 Expand-Archive winghand.zip -DestinationPath winghand-src
 New-Item -ItemType Directory -Force "<skills-directory>" | Out-Null
 Copy-Item -Recurse winghand-src\Winghand-<ver>\companions\winghand "<skills-directory>\winghand"

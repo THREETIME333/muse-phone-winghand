@@ -223,4 +223,4 @@ private fun copy(context: Context, text: String) {
 }
 
 /** 文档所在的目录。 */
-private const val DOCS_BASE = "https://github.com/wangzan101/Winghand/blob/main/docs/"
+private const val DOCS_BASE = "https://github.com/THREETIME333/muse-phone-winghand/blob/main/docs/"

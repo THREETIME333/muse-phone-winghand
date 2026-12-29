@@ -28,7 +28,7 @@ class WinghandLinksTest {
     @Test
     fun issueUrlOpensBugTemplateEncoded() {
         val url = WinghandLinks.issueUrl(device)
-        assertTrue(url.startsWith("https://github.com/wangzan101/Winghand/issues/new?template=bug_report.yml&"))
+        assertTrue(url.startsWith("https://github.com/THREETIME333/muse-phone-winghand/issues/new?template=bug_report.yml&"))
         val query = url.substringAfter('?')
         assertFalse("no raw spaces or newlines", query.any { it == ' ' || it == '\n' || it == '+' })
         URI(url)

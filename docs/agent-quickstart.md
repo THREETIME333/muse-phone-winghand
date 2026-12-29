@@ -7,11 +7,11 @@
 ## 1. 解析最新版本 tag
 
 ```sh
-curl -s https://api.github.com/repos/wangzan101/Winghand/releases/latest   # 取 tag_name
+curl -s https://api.github.com/repos/THREETIME333/muse-phone-winghand/releases/latest   # 取 tag_name
 ```
 
 ```powershell
-(Invoke-RestMethod https://api.github.com/repos/wangzan101/Winghand/releases/latest).tag_name
+(Invoke-RestMethod https://api.github.com/repos/THREETIME333/muse-phone-winghand/releases/latest).tag_name
 ```
 
 下文 `<tag>` 即该值（如 `v0.1.31`），`<ver>` 是去掉 `v` 的版本号（如 `0.1.31`）。
@@ -20,7 +20,7 @@ curl -s https://api.github.com/repos/wangzan101/Winghand/releases/latest   # 取
 
 - 你是 MCP 客户端（能加 MCP 服务器）：**默认用 MCP**，跳过第 1、3、4 步，按下面「5. 用 MCP 连接」。经 MCP 你像用户一样跟 Winghand 说话，和用户在手机上用 Winghand 是同一段对话、同样的能力。
 - 加不了 MCP、但支持 Skill：装 Skill，它自带 CLI 脚本。
-- 两样都不行、但能执行命令：装 CLI：`pipx install 'git+https://github.com/wangzan101/Winghand.git@<tag>#subdirectory=companions/winghand'`。
+- 两样都不行、但能执行命令：装 CLI：`pipx install 'git+https://github.com/THREETIME333/muse-phone-winghand.git@<tag>#subdirectory=companions/winghand'`。
 
 ## 3. 安装 Skill
 
@@ -29,7 +29,7 @@ curl -s https://api.github.com/repos/wangzan101/Winghand/releases/latest   # 取
 POSIX：
 
 ```sh
-curl -L -o winghand.zip https://github.com/wangzan101/Winghand/archive/refs/tags/<tag>.zip
+curl -L -o winghand.zip https://github.com/THREETIME333/muse-phone-winghand/archive/refs/tags/<tag>.zip
 unzip -q winghand.zip -d winghand-src
 mkdir -p <技能目录> && cp -R winghand-src/Winghand-<ver>/companions/winghand <技能目录>/winghand
 python3 <技能目录>/winghand/scripts/winghand_cli.py --version
@@ -38,7 +38,7 @@ python3 <技能目录>/winghand/scripts/winghand_cli.py --version
 Windows PowerShell：
 
 ```powershell
-Invoke-WebRequest https://github.com/wangzan101/Winghand/archive/refs/tags/<tag>.zip -OutFile winghand.zip
+Invoke-WebRequest https://github.com/THREETIME333/muse-phone-winghand/archive/refs/tags/<tag>.zip -OutFile winghand.zip
 Expand-Archive winghand.zip -DestinationPath winghand-src
 New-Item -ItemType Directory -Force "<技能目录>" | Out-Null
 Copy-Item -Recurse winghand-src\Winghand-<ver>\companions\winghand "<技能目录>\winghand"

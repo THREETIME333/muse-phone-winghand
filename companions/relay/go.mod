@@ -1,4 +1,4 @@
-module github.com/wangzan101/Winghand/companions/relay
+module github.com/THREETIME333/muse-phone-winghand/companions/relay
 
 go 1.23
 
