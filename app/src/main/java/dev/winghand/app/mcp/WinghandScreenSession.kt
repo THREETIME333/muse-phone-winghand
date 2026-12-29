@@ -124,7 +124,22 @@ class WinghandScreenSession(context: Context) : ScreenRawSession {
                 bitmap = resized
                 bytes = encode(50)
             }
-            return bytes.takeIf { it.isNotEmpty() }?.let { Screenshot(it, bitmap.width, bitmap.height) }
+            if (bytes.isEmpty()) return null
+            // 48px-wide grayscale thumb for change-gated frame diffing (screen_watch).
+            val thumbWidth = 48
+            val thumbHeight = (bitmap.height * thumbWidth / bitmap.width).coerceAtLeast(1)
+            val thumbBitmap = Bitmap.createScaledBitmap(bitmap, thumbWidth, thumbHeight, true)
+            val pixels = IntArray(thumbWidth * thumbHeight)
+            thumbBitmap.getPixels(pixels, 0, thumbWidth, 0, 0, thumbWidth, thumbHeight)
+            if (thumbBitmap !== bitmap) thumbBitmap.recycle()
+            val thumb = ByteArray(pixels.size) { i ->
+                val c = pixels[i]
+                val gray = (0.299 * ((c shr 16) and 0xFF) +
+                    0.587 * ((c shr 8) and 0xFF) +
+                    0.114 * (c and 0xFF)).toInt().coerceIn(0, 255)
+                gray.toByte()
+            }
+            return Screenshot(bytes, bitmap.width, bitmap.height, thumb, thumbWidth, thumbHeight)
         } finally {
             bitmap.recycle()
         }

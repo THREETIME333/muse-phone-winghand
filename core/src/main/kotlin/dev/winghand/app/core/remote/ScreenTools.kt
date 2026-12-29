@@ -4,6 +4,7 @@ import dev.winghand.app.core.screen.uistate.ActionResult
 import dev.winghand.app.core.screen.uistate.ScreenPort
 import dev.winghand.app.core.screen.uistate.ScreenSnapshot
 import dev.winghand.app.core.screen.uistate.UiElement
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
@@ -18,7 +19,15 @@ interface ScreenRawSession {
 }
 
 /** Downscaled JPEG plus its pixel size, so visual coordinates can be mapped back to screen pixels. */
-data class Screenshot(val jpeg: ByteArray, val width: Int, val height: Int)
+data class Screenshot(
+    val jpeg: ByteArray,
+    val width: Int,
+    val height: Int,
+    /** Grayscale thumbnail (row-major, 1 byte/pixel) for change-gated frame diffing. */
+    val thumb: ByteArray? = null,
+    val thumbWidth: Int = 0,
+    val thumbHeight: Int = 0,
+)
 
 class ScreenTools(private val session: ScreenRawSession) {
     companion object {
@@ -31,6 +40,7 @@ class ScreenTools(private val session: ScreenRawSession) {
         const val KEY = "screen_key"
         const val BATCH = "screen_batch"
         const val RELEASE = "screen_release"
+        const val WATCH = "screen_watch"
 
         val OTP_WORDS = listOf("验证码", "校验码", "OTP", "verification code")
         val PAYMENT_WORDS = listOf("确认支付", "立即支付", "付款", "转账", "确认付款", "支付")
@@ -45,6 +55,11 @@ class ScreenTools(private val session: ScreenRawSession) {
     private var observeBytes = 0L
     private var screenshots = 0L
     private var currentPackage: String? = null
+    private val watchMutex = Mutex()
+    private var watchThumb: ByteArray? = null
+    private var watchThumbWidth = 0
+    private var watchThumbHeight = 0
+    private var watchSeq = 0L
 
     private fun schema(
         properties: JsonObject = buildJsonObject {},
@@ -137,12 +152,25 @@ class ScreenTools(private val session: ScreenRawSession) {
                 })
             }, listOf("steps")), false,
         ),
+        RemoteTool(
+            WATCH,
+            "Long-poll for a screen change (change-gated keyframe): returns a JPEG only when " +
+                "the frame changed since the last watch/observe baseline, otherwise a tiny " +
+                "unchanged response with no image. Call repeatedly while working so changes " +
+                "are pushed as soon as they happen; stop calling when idle (no polling = off).",
+            schema(buildJsonObject {
+                put("timeoutMs", property("integer", "Max wait for a change, 0..25000, default 8000"))
+                put("screenshot", property("boolean", "Attach JPEG on change, default true"))
+                put("minChangeRatio", property("number", "Changed-pixel ratio that counts as a change, default 0.002"))
+            }), true,
+        ),
         RemoteTool(RELEASE, "Release the screen session.", emptySchema, false),
     )
 
-    suspend fun call(name: String, args: JsonObject): JsonObject = mutex.withLock {
-        dispatch(name, args)
-    }
+    suspend fun call(name: String, args: JsonObject): JsonObject =
+        // Watch long-polls must not block tap/type/etc behind the main mutex.
+        if (name == WATCH) watchMutex.withLock { dispatch(name, args) }
+        else mutex.withLock { dispatch(name, args) }
 
     private suspend fun dispatch(name: String, args: JsonObject): JsonObject {
         var code = "ok"
@@ -251,6 +279,8 @@ class ScreenTools(private val session: ScreenRawSession) {
                     })
                 }
 
+                WATCH -> watch(args)
+
                 BATCH -> batch(args)
 
                 RELEASE -> {
@@ -258,6 +288,8 @@ class ScreenTools(private val session: ScreenRawSession) {
                     session.release()
                     previous = null
                     currentPackage = null
+                    watchThumb = null
+                    watchSeq = 0
                     success()
                 }
 
@@ -288,7 +320,7 @@ class ScreenTools(private val session: ScreenRawSession) {
             val step = item as? JsonObject ?: invalid("each step must be an object")
             val tool = step.string("tool")
             val stepArgs = step["args"] as? JsonObject ?: invalid("step args must be an object")
-            if (tool == BATCH || tools.none { it.name == tool }) {
+            if (tool == BATCH || tool == WATCH || tools.none { it.name == tool }) {
                 invalid("invalid batch tool: $tool")
             }
             val result = dispatch(tool, stepArgs)
@@ -396,6 +428,103 @@ class ScreenTools(private val session: ScreenRawSession) {
         val estimate = makeResponse().toString().toByteArray(Charsets.UTF_8).size
         observeBytes += estimate
         return makeResponse()
+    }
+
+    /**
+     * Change-gated keyframe push over request/response MCP: block until the virtual-screen
+     * frame differs from the last baseline (tile/pixel diff on a 48px-wide grayscale thumb),
+     * then return the JPEG once. Unchanged timeouts return no image at all, so an idle
+     * screen costs a few dozen bytes per poll instead of a screenshot.
+     */
+    private suspend fun watch(args: JsonObject): JsonObject {
+        val timeoutMs = (args.longOrNull("timeoutMs") ?: 8_000L).coerceIn(0, 25_000)
+        val wantShot = args.boolOrNull("screenshot") ?: true
+        val minRatio = args.doubleOrNull("minChangeRatio") ?: 0.002
+        val port = session.port()
+        val snap = port.peek()
+        currentPackage = snap.packageName
+        if (snap.protected) return failure("handoff_required", "protected")
+
+        fun changedResponse(image: Screenshot?, ratio: Double, bbox: List<Int>, initial: Boolean): JsonObject =
+            response(true) {
+                put("changed", true)
+                if (initial) put("initial", true)
+                put("seq", watchSeq)
+                put("changeRatio", ratio)
+                put("bbox", JsonArray(bbox.map(::JsonPrimitive)))
+                put("package", snap.packageName?.let(::JsonPrimitive) ?: JsonNull)
+                if (wantShot) {
+                    put("screenshotJpegBase64", image?.let {
+                        JsonPrimitive(Base64.getEncoder().encodeToString(it.jpeg))
+                    } ?: JsonNull)
+                    put("screenshotBytes", image?.jpeg?.size ?: 0)
+                    put("screenshotWidth", image?.width ?: 0)
+                    put("screenshotHeight", image?.height ?: 0)
+                }
+            }
+
+        fun accept(image: Screenshot) {
+            watchThumb = image.thumb
+            watchThumbWidth = image.thumbWidth
+            watchThumbHeight = image.thumbHeight
+            watchSeq++
+            if (wantShot) screenshots++
+        }
+
+        val started = System.nanoTime()
+        var lastRatio = 0.0
+        while (true) {
+            val image = session.screenshotJpeg()
+                ?: return failure("screenshot_unavailable")
+            val base = watchThumb
+            if (base == null) {
+                accept(image)
+                return changedResponse(image, 1.0, listOf(0, 0, 999, 999), initial = true)
+            }
+            val thumb = image.thumb
+            if (thumb == null || image.thumbWidth != watchThumbWidth ||
+                image.thumbHeight != watchThumbHeight || thumb.size != base.size
+            ) {
+                accept(image)
+                return changedResponse(image, 1.0, listOf(0, 0, 999, 999), initial = false)
+            }
+            val w = watchThumbWidth
+            val h = watchThumbHeight
+            var changedPixels = 0
+            var minX = w; var minY = h; var maxX = -1; var maxY = -1
+            for (i in thumb.indices) {
+                val d = (thumb[i].toInt() and 0xFF) - (base[i].toInt() and 0xFF)
+                if (d > 18 || d < -18) {
+                    changedPixels++
+                    val x = i % w; val y = i / w
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+            lastRatio = if (thumb.isEmpty()) 0.0 else changedPixels.toDouble() / thumb.size
+            if (lastRatio >= minRatio && maxX >= 0) {
+                val bbox = listOf(
+                    if (w <= 1) 0 else minX * 999 / (w - 1),
+                    if (h <= 1) 0 else minY * 999 / (h - 1),
+                    if (w <= 1) 999 else maxX * 999 / (w - 1),
+                    if (h <= 1) 999 else maxY * 999 / (h - 1),
+                )
+                accept(image)
+                return changedResponse(image, lastRatio, bbox, initial = false)
+            }
+            val waitedMs = (System.nanoTime() - started) / 1_000_000
+            if (waitedMs >= timeoutMs) {
+                return response(true) {
+                    put("changed", false)
+                    put("seq", watchSeq)
+                    put("changeRatio", lastRatio)
+                    put("waitedMs", waitedMs)
+                }
+            }
+            delay(minOf(200L, timeoutMs - waitedMs).coerceAtLeast(1))
+        }
     }
 
     private fun signature(e: UiElement): String = buildJsonObject {
@@ -555,6 +684,13 @@ class ScreenTools(private val session: ScreenRawSession) {
         val primitive = value as? JsonPrimitive ?: invalid("$key must be an integer")
         if (primitive.isString) invalid("$key must be an integer")
         return primitive.intOrNull ?: invalid("$key must be an integer")
+    }
+
+    private fun JsonObject.doubleOrNull(key: String): Double? {
+        val value = this[key] ?: return null
+        val primitive = value as? JsonPrimitive ?: invalid("$key must be a number")
+        if (primitive.isString) invalid("$key must be a number")
+        return primitive.doubleOrNull ?: invalid("$key must be a number")
     }
 
     private fun JsonObject.longOrNull(key: String): Long? {
