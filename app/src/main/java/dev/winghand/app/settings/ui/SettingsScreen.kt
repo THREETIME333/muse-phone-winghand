@@ -403,6 +403,8 @@ fun SettingsScreen(
                 autonomous = remember { (context.applicationContext as dev.winghand.app.WinghandApp).approvals }.autonomous.collectAsState().value,
                 onAutonomous = { (context.applicationContext as dev.winghand.app.WinghandApp).approvalControl.setAutonomous(it) },
                 operatingPace = operatingPace, onOpenPace = { page = SettingsPage.AppPace },
+                secondScreenWindow = remember { dev.winghand.app.settings.WinghandSettings.shared(java.io.File(context.filesDir, "settings")) }.secondScreenWindow.collectAsState().value,
+                onSecondScreenWindow = { dev.winghand.app.settings.WinghandSettings.shared(java.io.File(context.filesDir, "settings")).setSecondScreenWindow(it) },
                 pocketAvailable = remember { dev.winghand.app.pocket.PocketGuardManager.sensorsAvailable(context) },
                 screenOff = {
                     dev.winghand.app.task.ui.ScreenOffGroup((context.applicationContext as dev.winghand.app.WinghandApp).deviceAccess.settings) {

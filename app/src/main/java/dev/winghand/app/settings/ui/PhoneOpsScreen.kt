@@ -93,6 +93,9 @@ fun PhoneOpsScreen(
     /** 「做事时」里的操作节奏:右边写全局档位,点了打开操作节奏页;为空时不显示。 */
     operatingPace: OperatingPace? = null,
     onOpenPace: () -> Unit = {},
+    /** 「做事时」里的「第二屏窗口」(默认开):显示第二屏镜像小窗,关掉不影响后台操作;为空时不显示。 */
+    secondScreenWindow: Boolean? = null,
+    onSecondScreenWindow: (Boolean) -> Unit = {},
     /** 手机有距离和光线传感器时,「做事时」下面说一句口袋模式(一直开着)。 */
     pocketAvailable: Boolean = false,
     /** 「熄屏和锁屏时」一组(自动解锁、电池、精确闹钟),排在连接方式下面;安卓 12 以下也显示,提醒照样要靠它按时响。 */
@@ -113,6 +116,7 @@ fun PhoneOpsScreen(
             blockedApps.takeIf { modern }, onOpenAppAccess, folders, onOpenFolders,
             autonomous, onAutonomous,
             operatingPace.takeIf { modern }, onOpenPace, modern && pocketAvailable,
+            secondScreenWindow.takeIf { modern }, onSecondScreenWindow,
         )
         screenOff?.invoke()
         // 不常改的几项合成一张卡,不另起组标题
@@ -148,8 +152,10 @@ private fun WorkRows(
     autonomous: Boolean?, onAutonomous: (Boolean) -> Unit,
     operatingPace: OperatingPace?, onOpenPace: () -> Unit,
     pocketAvailable: Boolean,
+    secondScreenWindow: Boolean? = null,
+    onSecondScreenWindow: (Boolean) -> Unit = {},
 ) {
-    if (blockedApps == null && folders == null && autonomous == null && operatingPace == null) return
+    if (blockedApps == null && folders == null && autonomous == null && operatingPace == null && secondScreenWindow == null) return
     GroupLabel(stringResource(R.string.phone_ops_group_work))
     GroupCard(note = if (pocketAvailable) stringResource(R.string.pocket_mode_summary) else null) {
         var first = true
@@ -177,6 +183,15 @@ private fun WorkRows(
                 modifier = Modifier.focusHighlightTarget(SettingsFocusKey.AUTONOMOUS),
             ) {
                 WinghandSwitch(on, onAutonomous, Modifier.testTag("work-autonomous").semantics { contentDescription = label })
+            }
+        }
+        secondScreenWindow?.let { on ->
+            val label = stringResource(R.string.settings_second_screen_window)
+            ListRow(
+                WinghandIcons.Desktop, label, stringResource(R.string.settings_second_screen_window_sub), first = takeFirst(),
+                onClick = { onSecondScreenWindow(!on) },
+            ) {
+                WinghandSwitch(on, onSecondScreenWindow, Modifier.testTag("work-second-screen-window").semantics { contentDescription = label })
             }
         }
         operatingPace?.let { pace ->

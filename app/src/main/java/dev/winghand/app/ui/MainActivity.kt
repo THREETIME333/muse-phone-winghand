@@ -829,6 +829,16 @@ private fun WinghandRoot(
                     val readyRelease = readyUpdate?.takeIf { autoUpdate && it.apkUrl == updateState.update?.apkUrl }
                     val updateBackdrop = if (readyRelease != null) rememberGlassBackdrop() else null
                     Box(Modifier.fillMaxSize().glassSource(updateBackdrop)) {
+                      var showChat by rememberSaveable { mutableStateOf(false) }
+                      if (!showChat) {
+                        HomeScreen(
+                            vm = app.chat,
+                            frames = app.taskState.frames,
+                            openSettings = { nav.push(Route.Settings) },
+                            onOpenChat = { showChat = true },
+                            onSkydive = { nav.push(Route.Skydive) },
+                        )
+                      } else {
                         ChatScreen(
                             vm = app.chat,
                             check = check,
@@ -866,6 +876,7 @@ private fun WinghandRoot(
                             },
                             openCallSettings = { nav.push(Route.CallMode) },
                         )
+                      }
                     }
                     var installUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
                     readyRelease?.let { release ->
@@ -1112,6 +1123,9 @@ private fun WinghandRoot(
     }
     }
     }
+
+    // 第二屏镜像窗口:开关开着且原始操控在操作时浮在右下角,关掉只藏窗口不影响后台
+    SecondScreenMirrorWindow()
 
     // 通话的宿主在导航外面:通话页是页面栈里的一页,离开它通话接着通(服务保活),随时能回去
     VoiceCallHost(voiceCall, voiceCallSignal + localVoiceCall, showPage = { nav.bringToTop(Route.VoiceCall) }, hidePage = { nav.leave(Route.VoiceCall) }, onGoConfigure = { gate ->

@@ -193,6 +193,8 @@
     <string name="settings_search_empty">没有匹配的设置项</string>
     <string name="settings_splash_skip">自动跳过开屏广告</string>
     <string name="settings_splash_skip_sub">你自己打开 App 时替你点「跳过」</string>
+    <string name="settings_second_screen_window">第二屏窗口</string>
+    <string name="settings_second_screen_window_sub">显示第二屏镜像小窗；关掉不影响后台操作</string>
     <plurals name="settings_memory_count">
         <item quantity="other">%1$d 条</item>
     </plurals>

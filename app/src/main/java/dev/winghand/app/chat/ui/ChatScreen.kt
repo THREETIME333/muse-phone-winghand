@@ -723,7 +723,11 @@ fun ChatScreen(
         DeskTasksSheet(items, titles, onPick = { showTasks = false; openDeskTask(it.taskId) }, onDismiss = { showTasks = false })
     }
 
-        if (!screenDocked) AgentPip(
+        // 第二屏窗口开关:关掉只藏镜像小窗,后台任务与虚拟屏照常跑
+        val secondScreenWindowOn by remember(appContext) {
+            dev.winghand.app.settings.WinghandSettings.shared(java.io.File(appContext.filesDir, "settings")).secondScreenWindow
+        }.collectAsState()
+        if (!screenDocked && secondScreenWindowOn) AgentPip(
             pip = pip,
             frame = frame,
             webContent = webContent,
