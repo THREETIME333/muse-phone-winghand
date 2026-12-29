@@ -74,11 +74,8 @@ class McpRuntime(
     val tokenClients = dev.winghand.app.core.remote.TokenClients(
         load = { File(context.filesDir, TOKEN_CLIENTS_FILE).takeIf { it.isFile }?.readText() },
         save = { text -> dev.winghand.app.core.workspace.AtomicFiles.write(File(context.filesDir, TOKEN_CLIENTS_FILE), text.toByteArray(), durable = false) })
-    val winghandSettings = WinghandSettings.shared(File(context.filesDir, "settings"))
+    val winghandSettings = WinghandSettings(File(context.filesDir, "settings"))
     private val winghandSession = WinghandScreenSession(context)
-    /** 原始操控第二屏镜像帧与是否在操作中，给第二屏窗口显示用。 */
-    val secondScreenMirror get() = winghandSession.mirrorFrames
-    val secondScreenActive get() = winghandSession.mirrorActive
     private val endpoints = RemoteEndpoints(tasks, BuildConfig.VERSION_NAME, device = device.access, history = history, records = records, calls = calls, companion = companion,
         log = taskLog, tokenClients = tokenClients,
         // 小应用的工具:每次请求现取端口,取不到也只是没有这些工具

@@ -14,15 +14,7 @@ import dev.winghand.app.core.remote.ScreenRawSession
 import dev.winghand.app.core.remote.Screenshot
 import dev.winghand.app.core.remote.ScreenTools
 import dev.winghand.app.core.screen.uistate.ScreenPort
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
@@ -31,14 +23,6 @@ import java.io.File
 class WinghandScreenSession(context: Context) : ScreenRawSession {
     private val context = context.applicationContext
     val tools = ScreenTools(this)
-
-    private val mirrorScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var mirrorJob: Job? = null
-    private val mutableMirrorFrames = MutableStateFlow<Bitmap?>(null)
-    private val mutableMirrorActive = MutableStateFlow(false)
-    /** 第二屏镜像帧（虚拟屏实时画面）；没在操作时为 null。只给窗口显示，不参与操控。 */
-    val mirrorFrames: StateFlow<Bitmap?> = mutableMirrorFrames.asStateFlow()
-    val mirrorActive: StateFlow<Boolean> = mutableMirrorActive.asStateFlow()
 
     private var screen: AndroidScreen? = null
     private var lazyDisplay: LazyAgentDisplay? = null
@@ -76,12 +60,6 @@ class WinghandScreenSession(context: Context) : ScreenRawSession {
             )
         }
         lazyDisplay = display
-        // 镜像窗：虚拟屏一建好就把实时帧转出来显示；关窗口只藏画面，不动这里。
-        mirrorJob?.cancel()
-        mirrorJob = mirrorScope.launch {
-            runCatching { display.get().frames.collect { mutableMirrorFrames.value = it } }
-        }
-        mutableMirrorActive.value = true
         return AndroidScreen(
             a11y,
             shell,
@@ -94,10 +72,6 @@ class WinghandScreenSession(context: Context) : ScreenRawSession {
     private var shellBinding: dev.winghand.app.cap.phone.shell.ShellBinding? = null
 
     override suspend fun release() {
-        mutableMirrorActive.value = false
-        mutableMirrorFrames.value = null
-        mirrorJob?.cancel()
-        mirrorJob = null
         try {
             lazyDisplay?.current?.release()
         } finally {

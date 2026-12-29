@@ -7,8 +7,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.add
 import org.junit.Test
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,52 +41,17 @@ class ScreenWatchTest {
         val first = tools.call(ScreenTools.WATCH, args(0))
         assertEquals("true", first["changed"]?.jsonPrimitive?.content)
         assertEquals("true", first["initial"]?.jsonPrimitive?.content)
-        // Text-first default: region text + tappable snapshot, no heavy JPEG.
-        assertFalse(first.containsKey("screenshotJpegBase64"))
-        assertTrue(first.containsKey("regionText"))
-        assertTrue(first.containsKey("changedElements"))
-        assertTrue(first.containsKey("snapshotId"))
+        assertTrue(first.containsKey("screenshotJpegBase64"))
 
         val unchanged = tools.call(ScreenTools.WATCH, args(300))
         assertEquals("false", unchanged["changed"]?.jsonPrimitive?.content)
         assertFalse(unchanged.containsKey("screenshotJpegBase64"))
 
         session.shot = shot(10, changedBlock = true)
-        val changed = tools.call(
-            ScreenTools.WATCH,
-            buildJsonObject { put("timeoutMs", 2_000); put("screenshot", true) },
-        )
+        val changed = tools.call(ScreenTools.WATCH, args(2_000))
         assertEquals("true", changed["changed"]?.jsonPrimitive?.content)
         assertTrue(changed.containsKey("bbox"))
-        // JPEG capability retained on explicit request.
         assertTrue(changed.containsKey("screenshotJpegBase64"))
         assertEquals("2", changed["seq"]?.jsonPrimitive?.content)
-    }
-
-    @Test
-    fun batchChainsWatchAndCompactInOneCall() = runBlocking {
-        val session = FakeSession(shot(10))
-        val tools = ScreenTools(session)
-        val r = tools.call(
-            ScreenTools.BATCH,
-            buildJsonObject {
-                put("compact", true)
-                putJsonArray("steps") {
-                    add(buildJsonObject {
-                        put("tool", ScreenTools.WATCH)
-                        put("args", buildJsonObject { put("timeoutMs", 0) })
-                    })
-                    add(buildJsonObject {
-                        put("tool", ScreenTools.TAP)
-                        put("args", buildJsonObject { put("x", 10); put("y", 10) })
-                        put("waitAfterMs", 1)
-                    })
-                }
-                put("watchAfter", buildJsonObject { put("timeoutMs", 200) })
-            },
-        )
-        assertEquals("true", r["ok"]?.jsonPrimitive?.content)
-        assertEquals("2", r["executed"]?.jsonPrimitive?.content)
-        assertTrue(r.containsKey("watch"))
     }
 }

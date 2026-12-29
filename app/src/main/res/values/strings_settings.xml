@@ -209,8 +209,6 @@
     <string name="settings_search_empty">No matching settings</string>
     <string name="settings_splash_skip">Skip splash ads</string>
     <string name="settings_splash_skip_sub">When you open an app yourself, Winghand taps Skip</string>
-    <string name="settings_second_screen_window">Second-screen window</string>
-    <string name="settings_second_screen_window_sub">Show the second-screen mirror window; turning it off does not stop background operation</string>
     <plurals name="settings_memory_count">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>

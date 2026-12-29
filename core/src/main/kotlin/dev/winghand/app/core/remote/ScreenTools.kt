@@ -41,7 +41,6 @@ class ScreenTools(private val session: ScreenRawSession) {
         const val BATCH = "screen_batch"
         const val RELEASE = "screen_release"
         const val WATCH = "screen_watch"
-        const val VOICE_POLL = "voice_poll"
 
         val OTP_WORDS = listOf("验证码", "校验码", "OTP", "verification code")
         val PAYMENT_WORDS = listOf("确认支付", "立即支付", "付款", "转账", "确认付款", "支付")
@@ -61,8 +60,6 @@ class ScreenTools(private val session: ScreenRawSession) {
     private var watchThumbWidth = 0
     private var watchThumbHeight = 0
     private var watchSeq = 0L
-    // ref -> (signature, bounds) from the last observe/watch, for region-text diffing.
-    private var prevElements: Map<String, Pair<String, List<Int>>> = emptyMap()
 
     private fun schema(
         properties: JsonObject = buildJsonObject {},
@@ -144,57 +141,27 @@ class ScreenTools(private val session: ScreenRawSession) {
             }, listOf("key")), false,
         ),
         RemoteTool(
-            BATCH,
-            "Run screen operations in order in ONE round trip (tap/swipe/type/key/launch/" +
-                "observe/watch/ensure). Steps may carry delayMs (wait before) and " +
-                "waitAfterMs (settle after). stopOnFailure defaults true; compact=true " +
-                "returns per-step summaries only (full results remain the default). " +
-                "observeAfter/watchAfter append the final screen state to this same " +
-                "response, so act+verify needs no second call.",
+            BATCH, "Run screen operations in order and stop on failure.",
             schema(buildJsonObject {
                 put("steps", buildJsonObject {
                     put("type", "array")
                     put("items", schema(buildJsonObject {
                         put("tool", property("string"))
                         put("args", property("object"))
-                        put("delayMs", property("integer", "Wait before this step, 0..10000"))
-                        put("waitAfterMs", property("integer", "Settle wait after this step, 0..10000"))
                     }, listOf("tool", "args")))
                 })
-                put("stopOnFailure", property("boolean", "Default true"))
-                put("compact", property("boolean", "Default false: per-step summaries only"))
-                put("observeAfter", property("boolean", "Append a final observe diff"))
-                put("watchAfter", property("object", "Append a final screen_watch with these args"))
             }, listOf("steps")), false,
         ),
         RemoteTool(
             WATCH,
-            "Long-poll for a screen change (change-gated keyframe). On change returns ONLY " +
-                "the changed region's text: changedElements (ref/name/bounds, tappable via " +
-                "the returned snapshotId with no extra observe) plus regionText; OCR lines " +
-                "in the region are added when the tree is poor or ocr=true. A JPEG is " +
-                "attached only with screenshot=true. Unchanged timeouts return a tiny " +
-                "response with no image and no text. Stop calling when idle (no polling = off).",
+            "Long-poll for a screen change (change-gated keyframe): returns a JPEG only when " +
+                "the frame changed since the last watch/observe baseline, otherwise a tiny " +
+                "unchanged response with no image. Call repeatedly while working so changes " +
+                "are pushed as soon as they happen; stop calling when idle (no polling = off).",
             schema(buildJsonObject {
                 put("timeoutMs", property("integer", "Max wait for a change, 0..25000, default 8000"))
-                put("screenshot", property("boolean", "Attach JPEG on change, default false"))
-                put("text", property("boolean", "Return changed-region element text, default true"))
-                put("ocr", property("boolean", "Also OCR the changed region, default auto on tree-poor screens"))
+                put("screenshot", property("boolean", "Attach JPEG on change, default true"))
                 put("minChangeRatio", property("number", "Changed-pixel ratio that counts as a change, default 0.002"))
-            }), true,
-        ),
-        RemoteTool(
-            VOICE_POLL,
-            "Talk-while-working: long-poll the user's live voice commands (边说边做). " +
-                "Pass afterSeq/afterGeneration from the last response; returns new spoken " +
-                "commands, the partial sentence being spoken, and generation. If generation " +
-                "changed, the user interrupted (停/等一下/改成…): abandon the current plan " +
-                "and follow the newest command. Execute with the normal screen_* tools, " +
-                "then poll again. listening=false means voice mode is off on the phone.",
-            schema(buildJsonObject {
-                put("afterSeq", property("integer", "Last command seq seen, default 0"))
-                put("afterGeneration", property("integer", "Last generation seen, default -1"))
-                put("timeoutMs", property("integer", "Max wait, 0..25000, default 8000"))
             }), true,
         ),
         RemoteTool(RELEASE, "Release the screen session.", emptySchema, false),
@@ -202,9 +169,7 @@ class ScreenTools(private val session: ScreenRawSession) {
 
     suspend fun call(name: String, args: JsonObject): JsonObject =
         // Watch long-polls must not block tap/type/etc behind the main mutex.
-        // Watch/voice long-polls must not block tap/type/etc behind the main mutex.
         if (name == WATCH) watchMutex.withLock { dispatch(name, args) }
-        else if (name == VOICE_POLL) dispatch(name, args)
         else mutex.withLock { dispatch(name, args) }
 
     private suspend fun dispatch(name: String, args: JsonObject): JsonObject {
@@ -316,8 +281,6 @@ class ScreenTools(private val session: ScreenRawSession) {
 
                 WATCH -> watch(args)
 
-                VOICE_POLL -> voicePoll(args)
-
                 BATCH -> batch(args)
 
                 RELEASE -> {
@@ -327,7 +290,6 @@ class ScreenTools(private val session: ScreenRawSession) {
                     currentPackage = null
                     watchThumb = null
                     watchSeq = 0
-                    prevElements = emptyMap()
                     success()
                 }
 
@@ -352,68 +314,29 @@ class ScreenTools(private val session: ScreenRawSession) {
 
     private suspend fun batch(args: JsonObject): JsonObject {
         val items = args["steps"] as? JsonArray ?: invalid("steps must be an array")
-        if (items.size > 100) invalid("steps must contain at most 100 operations")
-        val stopOnFailure = args.boolOrNull("stopOnFailure") ?: true
-        val compact = args.boolOrNull("compact") ?: false
         val results = mutableListOf<JsonObject>()
         var stoppedAt: Int? = null
         for ((index, item) in items.withIndex()) {
             val step = item as? JsonObject ?: invalid("each step must be an object")
             val tool = step.string("tool")
             val stepArgs = step["args"] as? JsonObject ?: invalid("step args must be an object")
-            // watch/observe are allowed inside a batch: act+verify in one round trip.
-            // Only nested batch (recursion) and unknown tools are rejected.
-            if (tool == BATCH || tools.none { it.name == tool }) {
+            if (tool == BATCH || tool == WATCH || tools.none { it.name == tool }) {
                 invalid("invalid batch tool: $tool")
             }
-            val delayMs = (step.longOrNull("delayMs") ?: 0L).coerceIn(0, 10_000)
-            if (delayMs > 0) delay(delayMs)
             val result = dispatch(tool, stepArgs)
-            results.add(if (compact) summarizeStep(tool, result) else result)
-            val waitAfterMs = (step.longOrNull("waitAfterMs") ?: 0L).coerceIn(0, 10_000)
-            if (waitAfterMs > 0) delay(waitAfterMs)
+            results.add(result)
             if (result["ok"]?.jsonPrimitive?.booleanOrNull != true) {
-                if (stoppedAt == null) stoppedAt = index
-                if (stopOnFailure) break
+                stoppedAt = index
+                break
             }
         }
-        val failed = results.any { it["ok"]?.jsonPrimitive?.booleanOrNull != true }
-        // Final-state appendices ride the same response (one round trip total).
-        val watchAfter = args["watchAfter"] as? JsonObject
-        val observeAfter = args.boolOrNull("observeAfter") ?: false
-        val watchResult = if (!failed && watchAfter != null) dispatch(WATCH, watchAfter) else null
-        val observeResult = if (!failed && observeAfter) {
-            dispatch(OBSERVE, buildJsonObject {})
-        } else null
-        return response(!failed) {
+        return response(stoppedAt == null) {
             put("results", JsonArray(results))
-            put("executed", results.size)
-            if (failed) {
-                stoppedAt?.let { put("stoppedAt", it) }
-                val lastBad = results.lastOrNull {
-                    it["ok"]?.jsonPrimitive?.booleanOrNull != true
-                }
-                put("error", lastBad?.get("error") ?: JsonPrimitive("step_failed"))
-                lastBad?.get("category")?.let { put("category", it) }
+            stoppedAt?.let {
+                put("stoppedAt", it)
+                put("error", results.last()["error"] ?: JsonPrimitive("step_failed"))
+                results.last()["category"]?.let { category -> put("category", category) }
             }
-            watchResult?.let { put("watch", it) }
-            observeResult?.let { put("observe", it) }
-        }
-    }
-
-    /** Opt-in compact per-step summary; full results stay the batch default. */
-    private fun summarizeStep(tool: String, r: JsonObject): JsonObject = buildJsonObject {
-        put("tool", tool)
-        put("ok", r["ok"] ?: JsonPrimitive(false))
-        for (k in listOf(
-            "error", "category", "changed", "settled", "appSwitched", "seq",
-            "changeRatio", "bbox", "snapshotId", "package", "regionText",
-            "changedElements", "removedInRegion", "visibleText", "treePoor",
-            "protected", "hint", "verification",
-        )) r[k]?.takeIf { it !is JsonArray || k in setOf("bbox", "regionText", "changedElements", "removedInRegion", "visibleText") }
-            ?.let { put(k, it) }
-        for (k in listOf("elements", "added", "changed", "removed")) {
-            (r[k] as? JsonArray)?.let { put(k + "Count", it.size) }
         }
     }
 
@@ -456,7 +379,6 @@ class ScreenTools(private val session: ScreenRawSession) {
 
         // Commit the diff only after the entire observation has succeeded.
         previous = signatures
-        prevElements = elements.associate { it.ref to (signature(it) to it.bounds) }
 
         fun makeResponse(): JsonObject = response(true) {
             put("snapshotId", snap.snapshotId)
@@ -514,122 +436,23 @@ class ScreenTools(private val session: ScreenRawSession) {
      * then return the JPEG once. Unchanged timeouts return no image at all, so an idle
      * screen costs a few dozen bytes per poll instead of a screenshot.
      */
-    private suspend fun voicePoll(args: JsonObject): JsonObject {
-        val snap = VoiceCommands.queue.poll(
-            afterSeq = args.longOrNull("afterSeq") ?: 0L,
-            afterGeneration = args.longOrNull("afterGeneration") ?: -1L,
-            timeoutMs = args.longOrNull("timeoutMs") ?: 8_000L,
-        )
-        return buildJsonObject {
-            put("ok", true)
-            put("listening", snap.listening)
-            put("generation", snap.generation)
-            put("lastSeq", snap.lastSeq)
-            if (snap.partial.isNotEmpty()) put("partial", snap.partial)
-            putJsonArray("commands") {
-                snap.commands.forEach { c ->
-                    add(buildJsonObject {
-                        put("seq", c.seq)
-                        put("generation", c.generation)
-                        put("text", c.text)
-                        put("interrupt", c.interrupt)
-                    })
-                }
-            }
-        }
-    }
-
     private suspend fun watch(args: JsonObject): JsonObject {
         val timeoutMs = (args.longOrNull("timeoutMs") ?: 8_000L).coerceIn(0, 25_000)
-        // Text-first by default; the JPEG stays available on explicit request.
-        val wantShot = args.boolOrNull("screenshot") ?: false
-        val wantText = args.boolOrNull("text") ?: true
-        val ocrWanted = args.boolOrNull("ocr")
+        val wantShot = args.boolOrNull("screenshot") ?: true
         val minRatio = args.doubleOrNull("minChangeRatio") ?: 0.002
         val port = session.port()
-        val snap0 = port.peek()
-        currentPackage = snap0.packageName
-        if (snap0.protected) return failure("handoff_required", "protected")
+        val snap = port.peek()
+        currentPackage = snap.packageName
+        if (snap.protected) return failure("handoff_required", "protected")
 
-        fun intersects(b: List<Int>, region: List<Int>): Boolean =
-            b.size >= 4 && region.size >= 4 &&
-                b[0] <= region[2] && b[2] >= region[0] && b[1] <= region[3] && b[3] >= region[1]
-
-        // Only the changed region's text: elements intersecting the diff bbox that are
-        // new or whose signature changed since the last observe/watch. The returned
-        // snapshotId makes those refs immediately tappable (no extra observe trip).
-        suspend fun regionText(bbox: List<Int>): JsonObject {
-            // Thumb is coarse (48px); widen the region a little so edge text is kept.
-            val region = listOf(
-                (bbox[0] - 30).coerceAtLeast(0), (bbox[1] - 30).coerceAtLeast(0),
-                (bbox[2] + 30).coerceAtMost(999), (bbox[3] + 30).coerceAtMost(999),
-            )
-            val snap = port.snapshot()
-            currentPackage = snap.packageName
-            val elements = snap.elements.filter {
-                it.meaningful &&
-                    (it.clickable || it.editable || it.scrollable || it.longClickable || it.name.isNotBlank())
-            }
-            val prev = prevElements
-            val changedEls = elements.filter { e ->
-                intersects(e.bounds, region) &&
-                    (prev[e.ref] == null || prev[e.ref]!!.first != signature(e))
-            }
-            val removedInRegion = prev.entries
-                .filter { (ref, v) -> elements.none { it.ref == ref } && intersects(v.second, region) }
-                .map { it.key }
-            previous = elements.associate { it.ref to signature(it) }
-            prevElements = elements.associate { it.ref to (signature(it) to it.bounds) }
-            val treePoor = snap.hasWindow && !snap.protected &&
-                elements.none { it.name.isNotBlank() }
-            val wantOcr = (ocrWanted ?: treePoor) && !snap.protected
-            val ocrLines = if (wantOcr) {
-                withTimeoutOrNull(10_000) {
-                    runCatching { port.readVisibleText() }.getOrNull()
-                }.orEmpty().filter { intersects(it.bounds, region) }.take(40)
-            } else emptyList()
-            return buildJsonObject {
-                put("snapshotId", snap.snapshotId)
-                put("width", snap.width)
-                put("height", snap.height)
-                put("treePoor", treePoor)
-                put("changedElements", JsonArray(changedEls.map { elementJson(it) }))
-                put("removedInRegion", JsonArray(removedInRegion.map(::JsonPrimitive)))
-                putJsonArray("regionText") {
-                    (changedEls.map { it.name } + ocrLines.map { it.text })
-                        .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                        .take(40).forEach { add(JsonPrimitive(it)) }
-                }
-                if (wantOcr) {
-                    putJsonArray("visibleText") {
-                        ocrLines.forEach { line ->
-                            add(buildJsonObject {
-                                put("text", line.text)
-                                put("bounds", JsonArray(line.bounds.map(::JsonPrimitive)))
-                                if (line.bounds.size >= 4 && snap.width > 1 && snap.height > 1) {
-                                    put("cx", ((line.bounds[0] + line.bounds[2]) / 2.0 * (snap.width - 1) / 999).toInt())
-                                    put("cy", ((line.bounds[1] + line.bounds[3]) / 2.0 * (snap.height - 1) / 999).toInt())
-                                }
-                                line.confidence?.let { put("confidence", it) }
-                            })
-                        }
-                    }
-                }
-            }
-        }
-
-        suspend fun changedResponse(
-            image: Screenshot?, ratio: Double, bbox: List<Int>, initial: Boolean,
-        ): JsonObject {
-            val region = if (wantText) regionText(bbox) else null
-            return response(true) {
+        fun changedResponse(image: Screenshot?, ratio: Double, bbox: List<Int>, initial: Boolean): JsonObject =
+            response(true) {
                 put("changed", true)
                 if (initial) put("initial", true)
                 put("seq", watchSeq)
                 put("changeRatio", ratio)
                 put("bbox", JsonArray(bbox.map(::JsonPrimitive)))
-                put("package", snap0.packageName?.let(::JsonPrimitive) ?: JsonNull)
-                region?.forEach { (k, v) -> put(k, v) }
+                put("package", snap.packageName?.let(::JsonPrimitive) ?: JsonNull)
                 if (wantShot) {
                     put("screenshotJpegBase64", image?.let {
                         JsonPrimitive(Base64.getEncoder().encodeToString(it.jpeg))
@@ -639,7 +462,6 @@ class ScreenTools(private val session: ScreenRawSession) {
                     put("screenshotHeight", image?.height ?: 0)
                 }
             }
-        }
 
         fun accept(image: Screenshot) {
             watchThumb = image.thumb
@@ -701,9 +523,7 @@ class ScreenTools(private val session: ScreenRawSession) {
                     put("waitedMs", waitedMs)
                 }
             }
-            // Tighter early polling catches the change sooner; still local-only cost.
-            val interval = if (waitedMs < 2_000) 100L else 200L
-            delay(minOf(interval, timeoutMs - waitedMs).coerceAtLeast(1))
+            delay(minOf(200L, timeoutMs - waitedMs).coerceAtLeast(1))
         }
     }
 
